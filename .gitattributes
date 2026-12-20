@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+# Line endings and binary data
+# ---------------------------------------------------------------------------
+* text=auto
+*.php text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.bin binary
+
+# ---------------------------------------------------------------------------
+# Distribution archive (GitHub "git archive" zipball = Composer dist).
+# Only ipflow.php and data/ may reach vendor/sohagmalik/ipflow.
+# ---------------------------------------------------------------------------
+
+# 1. exclude everything by default (so any file added later is excluded too)
+* export-ignore
+
+# 2. explicit list of non-runtime files (redundant with rule 1, kept for clarity)
+/examples                export-ignore
+/tests                   export-ignore
+/docs                    export-ignore
+/.github                 export-ignore
+/composer.json           export-ignore
+/composer.lock           export-ignore
+/LICENSE                 export-ignore
+/NOTICE                  export-ignore
+/README.md               export-ignore
+/flowbuild.php           export-ignore
+/.gitattributes          export-ignore
+/.gitignore              export-ignore
+/.editorconfig           export-ignore
+/phpunit.xml.dist        export-ignore
+/phpstan.neon            export-ignore
+/.php-cs-fixer.dist.php  export-ignore
+
+# 3. the runtime files that must ship. A directory marked export-ignore is skipped
+#    together with all of its content, so the directory itself has to be re-included.
+/ipflow.php              -export-ignore
+/data                    -export-ignore
+/data/**                 -export-ignore
