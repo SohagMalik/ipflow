@@ -3,6 +3,7 @@
     "description": "Blazing-fast offline IP geolocation for PHP: binary radix trie, IPv4/IPv6, optional shared-memory cache, zero dependencies.",
     "type": "library",
     "license": "Apache-2.0",
+    "minimum-stability": "dev",
     "keywords": [
         "ip",
         "geoip",
