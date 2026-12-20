@@ -1,0 +1,43 @@
+{
+    "name": "sohagmalik/ipflow",
+    "description": "Blazing-fast offline IP geolocation for PHP: binary radix trie, IPv4/IPv6, optional shared-memory cache, zero dependencies.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": [
+        "ip",
+        "geoip",
+        "geolocation",
+        "ipv4",
+        "ipv6",
+        "db-ip",
+        "lookup",
+        "offline"
+    ],
+    "authors": [
+        {
+            "name": "Sohag Malik",
+            "email": "dev@sohagmalik.com",
+            "homepage": "https://sohagmalik.com",
+            "role": "Developer"
+        }
+    ],
+    "homepage": "https://github.com/sohagmalik/ipflow",
+    "support": {
+        "issues": "https://github.com/sohagmalik/ipflow/issues",
+        "source": "https://github.com/sohagmalik/ipflow"
+    },
+    "require": {
+        "php": ">=8.0"
+    },
+    "suggest": {
+        "ext-shmop": "Enables the shared-memory cache so the data set is loaded once per process pool."
+    },
+    "autoload": {
+        "classmap": [
+            "ipflow.php"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
