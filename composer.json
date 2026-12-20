@@ -1,19 +1,24 @@
 {
     "name": "sohagmalik/ipflow",
-    "description": "Blazing-fast offline IP geolocation for PHP: binary radix trie, IPv4/IPv6, optional shared-memory cache, zero dependencies.",
+    "description": "Offline IPv4/IPv6 geolocation lookup for PHP: compact binary trie, microsecond lookups, optional shared-memory cache, zero runtime dependencies.",
     "type": "library",
     "license": "Apache-2.0",
-    "minimum-stability": "dev",
     "keywords": [
         "ip",
-        "geoip",
-        "geolocation",
         "ipv4",
         "ipv6",
+        "geoip",
+        "geolocation",
+        "ip-geolocation",
+        "ip-lookup",
+        "offline",
+        "mmdb",
         "db-ip",
-        "lookup",
-        "offline"
+        "trie",
+        "shmop",
+        "shared-memory"
     ],
+    "homepage": "https://github.com/sohagmalik/ipflow",
     "authors": [
         {
             "name": "Sohag Malik",
@@ -22,20 +27,28 @@
             "role": "Developer"
         }
     ],
-    "homepage": "https://github.com/sohagmalik/ipflow",
     "support": {
         "issues": "https://github.com/sohagmalik/ipflow/issues",
-        "source": "https://github.com/sohagmalik/ipflow"
+        "source": "https://github.com/sohagmalik/ipflow",
+        "docs": "https://github.com/sohagmalik/ipflow#readme"
     },
     "require": {
-        "php": ">=8.0"
+        "php": "^8.1"
     },
     "suggest": {
-        "ext-shmop": "Enables the shared-memory cache so the data set is loaded once per process pool."
+        "ext-shmop": "Keeps the data files in shared memory so every PHP process reads from RAM (about a third less time per lookup). Without it the class transparently falls back to file reads.",
+        "ext-mbstring": "Only needed to rebuild the data files with flowbuild.php (UTF-8 safe truncation of city and state names)."
     },
     "autoload": {
         "classmap": [
             "ipflow.php"
+        ]
+    },
+    "archive": {
+        "exclude": [
+            "/*",
+            "!/ipflow.php",
+            "!/data"
         ]
     },
     "config": {
