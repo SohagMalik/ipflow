@@ -2,8 +2,8 @@
 
 # IP Flow
 
-**Blazing-fast offline IP geolocation for PHP.**
-Binary radix trie + fixed-record store, shared-memory cache, zero dependencies.
+**Offline IPv4 and IPv6 geolocation for PHP.** One class, no external services, no runtime dependencies.
+Look up the country, state, city and coordinates of an IP address in about **10-20 microseconds**
 
 [![PHP](https://img.shields.io/badge/PHP-%3E%3D8.0-777BB4?logo=php&logoColor=white)](https://php.net)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
@@ -36,18 +36,26 @@ $geo->lookup('8.8.8.8');
 // ]
 ```
 
-## Why IP Flow
-
-- **Fast** — a single lookup averages **~0.07 ms** (≈14,000 lookups/sec) on
-  commodity hardware; see [Benchmarks](#benchmarks).
-- **Offline** — no network round-trips, no API keys, no rate limits.
-- **IPv4 + IPv6** — both address families, including IPv4-mapped and 6to4
-  addresses.
-- **Shared-memory cache** — optional `shmop` cache loads the data once per
-  process pool instead of per request.
-- **Zero dependencies** — one class, plain PHP ≥ 8.0.
-- **Tiny footprint** — fixed 256-byte read window; the ~100 MB data set is never
-  loaded into PHP memory.
+## Features
+ 
+- **Fully offline.** Nothing leaves your server: no API keys, no rate limits, no network latency.
+- **IPv4 and IPv6** in one lookup call, including IPv4-mapped (`::ffff:a.b.c.d`) and 6to4 (`2002::/16`) addresses.
+- **Microsecond lookups.** A path-compressed binary trie walked with a handful of small reads; no parsing, no decompression, no unpacking of the whole file.
+- **True random access.** Both files are read at arbitrary offsets in small windows, so a lookup never loads the database into PHP memory.
+- **Optional shared-memory cache** (`ext-shmop`). Every PHP process on the host reads the same RAM copy; without the extension the class silently falls back to file reads.
+- **Zero runtime dependencies.** One class in one file, PHP 8.1+.
+- **Small data.** The full city-level IPv4 + IPv6 database is about 100 MB on disk (30 MB download).
+ 
+## How it works
+ 
+`ipflow` ships a pre-built copy of a city-level geolocation database as two binary files in `data/`:
+ 
+| File | Content |
+|---|---|
+| `data/range.bin` | A path-compressed binary trie for IPv4 and one for IPv6. Every leaf holds a location id. Node values use 1 to 4 bytes, and the width is stored in the node's flag byte. |
+| `data/location.bin` | Variable-length location records (country code, state, city, latitude, longitude). A location id is the **byte offset** of its record, so a record is found in one read without an index table. |
+ 
+A lookup walks the trie bit by bit (skipping runs of single-child nodes), gets a location id, then reads that one record. Latitude and longitude are stored as scaled 32-bit integers (degrees x 10^7).
 
 ## Requirements
 
@@ -57,12 +65,24 @@ $geo->lookup('8.8.8.8');
 | `ext-shmop` | Optional — enables the shared-memory cache |
 
 ## Installation
-
-### Composer
-
+ 
 ```bash
 composer require sohagmalik/ipflow
 ```
+ 
+Composer installs only what is needed at runtime:
+ 
+```text
+vendor/sohagmalik/ipflow/
+├── ipflow.php
+└── data/
+    ├── location.bin
+    └── range.bin
+```
+ 
+The download is about 30 MB (about 100 MB on disk) because it contains the geolocation data. Tests, docs and examples stay in the Git repository and are not part of the Composer dist archive. (`composer install --prefer-source` clones the whole repository instead of using the dist archive.)
+ 
+> **The class name is lowercase.** The class is declared as `ipflow`, in the global namespace. Composer's classmap autoloader is case-sensitive, so `new ipflow()` works but `new IPFlow()` fails with `Class "IPFlow" not found`.
 
 The class is autoloaded via `classmap`, so no namespacing or code changes are
 required:
@@ -129,90 +149,122 @@ php examples/lookup.php 8.8.8.8
 php examples/benchmark.php
 ```
 
-## API
-
-### `new ipflow(bool $cache = true, bool $load = false)`
-
-| Parameter | Default | Description |
-| --------- | ------- | ----------- |
-| `$cache`  | `true`  | Load data into shared memory when `ext-shmop` is available. Falls back to file I/O automatically. |
-| `$load`   | `false` | Eagerly open and validate both data files in the constructor. |
-
-### `lookup(string $ip): ?array`
-
-Resolves an address to its full record, or `null` when the address is invalid or
-not covered by the data set.
-
-### `range(string $ip): ?array`
-
-Returns only the matched range: `id`, `bin` and `prefix`.
-
-### `location(int $id): ?array`
-
-Resolves a single location ID to `alpha-2`, `country`, `state`, `city`,
-`latitude` and `longitude`.
-
-### `metadata(string $file = 'range'): ?array`
-
-Returns the metadata block embedded at the head of `range.bin` or
-`location.bin`.
-
-### `cache_mode(): bool`
-
-Whether the shared-memory cache is active for this instance.
-
-### `flush_cache(): void`
-
-Deletes the shared-memory segments and closes open handles, forcing a rebuild on
-the next load.
-
-## Benchmarks
-
-Measured with `examples/benchmark.php` on PHP 8.2.12 CLI, Windows 11, `shmop`
-enabled, 200,000 randomized IPv4 addresses:
-
-| Operation                  | Average |
-| -------------------------- | ------- |
-| `range()` — trie traversal | ≈ 0.07 ms |
-| `lookup()` — full record    | ≈ 0.07 ms |
-| Throughput                 | ≈ 13,000–14,000 lookups/sec |
-| Cold init (shmop populate) | ≈ 350–400 ms, once per boot |
-
-Numbers vary with CPU, PHP build and whether `opcache` is enabled. Run the
-benchmark on your own hardware to compare:
-
-```bash
-php examples/benchmark.php 500000
+## API reference
+ 
+All methods belong to the global class `ipflow`.
+ 
+| Method | Returns | Description |
+|---|---|---|
+| `new ipflow(bool $cache = true, bool $load = false)` | | `$cache`: use the shared-memory cache when `ext-shmop` is loaded. `$load`: attach to and validate both data files in the constructor instead of on the first lookup. |
+| `lookup(string $ip): ?array` | location array or `null` | Full lookup for an IPv4 or IPv6 address. `null` for invalid input, private ranges and addresses without data. |
+| `range(string $ip): ?array` | `['id' => int, 'prefix' => int]` or `null` | Trie walk only. `id` is the location id; `prefix` is the number of address bits matched by the stored prefix. |
+| `location(int $id): ?array` | location array or `null` | Reads one location record by id. `null` for ids below 1 or outside the file. |
+| `metadata(string $file = 'range'): ?array` | metadata or `null` | JSON header of `'range'` or `'location'`: project, record count, creation timestamp, format. |
+| `cache_mode(): bool` | `bool` | Whether shared memory is enabled for this instance (requested and `ext-shmop` loaded). |
+| `flush_cache(): void` | | Deletes the shared-memory segments (including ones created by other processes) and closes this instance's file handles. The next lookup reloads the files. |
+ 
+### Location array
+ 
+| Key | Type | Description |
+|---|---|---|
+| `id` | `int` | Location id (byte offset of the record in `location.bin`). |
+| `prefix` | `int` | Matched prefix length in bits. Only returned by `lookup()` and `range()`. |
+| `alpha-2` | `string` | ISO 3166-1 alpha-2 country code, e.g. `US`. |
+| `country` | `string` | English country name, e.g. `United States of America`. |
+| `state` | `string` | State or region in English; empty string when unknown. |
+| `city` | `string` | City in English; empty string when unknown. |
+| `latitude` | `float` | Degrees, stored with 7 decimals. |
+| `longitude` | `float` | Degrees, stored with 7 decimals. |
+ 
+### Behaviour notes
+ 
+- IPv4-mapped IPv6 addresses (`::ffff:1.1.1.1`) and 6to4 addresses (`2002:0101:0101::1`) are looked up through their embedded IPv4 address. Teredo and NAT64 addresses are not translated.
+- Adjacent ranges that share the same location are merged when the data is built, so `prefix` can be shorter than the network in the original database.
+- A `RuntimeException` is thrown when a data file cannot be opened or is not in the expected format (the message tells you to reinstall the package).
+- Instances are not shared between processes, and holding one open costs almost no PHP memory: the class keeps only a 256-byte read window per file.
+ 
+## Shared-memory cache
+ 
+When `ext-shmop` is loaded, `ipflow` copies each data file into a System V shared-memory segment the first time any process on the host needs it. Every other PHP process then attaches to that segment and reads from RAM, so the files are loaded once per host, not once per process.
+ 
+- **Footprint:** about 99 MiB of shared memory for the bundled data (80 MiB + 19 MiB), counted once for the whole host.
+- **Cold start:** the first process creates the segments, which took about 120 ms for the bundled data with the files in the OS cache (longer when they must first be read from a cold disk). Later processes attach in well under a millisecond.
+- **Segment keys are per host, not per project.** The keys are derived from the fixed names `ipflow-range` and `ipflow-location`. Two applications on the same host that use different `ipflow` data versions would share the same segments. Use `new ipflow(false)` in one of them, or give each application its own host or container.
+- **After updating the package, call `flush_cache()`** (for example from your deploy script), otherwise processes keep reading the old copy from RAM until the segments are removed or the host reboots:
+ 
+  ```php
+  <?php
+  require __DIR__ . '/vendor/autoload.php';
+ 
+  (new ipflow())->flush_cache();
+  ```
+ 
+- **Inspect or remove segments manually:** `ipcs -m` lists them, `ipcrm -m <shmid>` removes one.
+- **Limits:** the kernel's `kernel.shmmax` must allow a segment of at least the size of `range.bin` (about 84 MB). Modern Linux defaults are far above that.
+- **Fallback:** if a segment cannot be created or attached (for example in a restricted container), that file is read from disk instead. Lookup results are identical either way.
+ 
+## Performance
+ 
+Measured with the DB-IP City Lite 2026-11 data (14.3 million prefixes, 561,356 locations) on a single-vCPU 2.3 GHz Xeon VM with PHP 8.3. Every run used a fresh PHP process, like a real request. Your numbers will differ with hardware, but the ratios are representative.
+ 
+| Scenario (average time per `lookup()`) | Shared memory | File reads |
+|---|---|---|
+| 1,000 random IPv4 addresses | 0.010 - 0.012 ms | 0.015 - 0.018 ms |
+| 500 real IPv4 addresses | 0.016 ms | 0.021 - 0.023 ms |
+| 500 real IPv6 addresses | 0.020 ms | 0.025 - 0.029 ms |
+| Steady state, 60,000 distinct real addresses | about 12 microseconds | about 18 microseconds |
+| First lookup in a new process (open or attach, validate headers) | 0.08 - 0.16 ms | 0.08 - 0.18 ms |
+| First process on the host (creates the segments) | about 120 ms, once (files in OS cache) | not applicable |
+ 
+That is roughly 50,000 to 95,000 lookups per second per CPU core. Random IPv4 addresses are faster on average because about 14% of them fall in unassigned space and end after a few trie steps.
+ 
+Notes:
+ 
+- In a long-lived process, shared memory cuts the time per lookup by about a third compared with file reads; for a process that does only a few lookups the difference is within noise.
+- Memory per PHP process stays small: no database is loaded into PHP variables.
+ 
+Benchmark it on your own hardware:
+ 
+```php
+<?php
+require __DIR__ . '/vendor/autoload.php';
+ 
+$geo = new ipflow();
+$n   = 100000;
+$ips = [];
+for ($i = 0; $i < $n; $i++) {
+    $ips[] = long2ip(random_int(0, 0xFFFFFFFF));
+}
+ 
+$geo->lookup('8.8.8.8');                 // attach / load once, outside the measurement
+$start = hrtime(true);
+foreach ($ips as $ip) {
+    $geo->lookup($ip);
+}
+$ms = (hrtime(true) - $start) / 1e6;
+ 
+printf("%d lookups in %.1f ms  (%.2f microseconds each, cache mode: %s)\n",
+    $n, $ms, $ms * 1000 / $n, $geo->cache_mode() ? 'shared memory' : 'files');
 ```
-
-## Data source & attribution
-
-The geolocation data is derived from **DB-IP** and is redistributed under the
-[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
-license.
-
-> **IP Geolocation by [DB-IP](https://db-ip.com) — CC BY 4.0.**
-> This product includes IP geolocation data created by DB-IP, available from
-> https://db-ip.com.
-
-If you redistribute IP Flow or any derived `range.bin` / `location.bin` files,
-keep this attribution intact.
-
+ 
+## Troubleshooting
+ 
+| Symptom | Cause and fix |
+|---|---|
+| `Class "IPFlow" not found` | The class is named `ipflow` (lowercase). Composer's classmap autoloader is case-sensitive. |
+| `RuntimeException: Cannot open .../data/range.bin` | The `data/` folder is missing or unreadable by the PHP user. Run `composer reinstall sohagmalik/ipflow` and check the file permissions. |
+| `range file is not a valid IP Flow v2 file (rebuild it)` | `range.bin` and `ipflow.php` come from different releases, or the file is damaged. Run `composer reinstall sohagmalik/ipflow` so both come from the same release. |
+| Results do not change after updating the package | Old shared-memory segments are still in use. Call `flush_cache()`, or `ipcrm -m` the segments. |
+| `cache_mode()` is `false` | `ext-shmop` is not loaded (`php -m | grep shmop`) or you passed `false` to the constructor. File mode works identically, only a little slower. |
+ 
 ## License
-
-The source code of IP Flow is released under the
-[Apache License 2.0](LICENSE).
-© 2026 Sohag Malik.
-
-The geolocation data is licensed separately under CC BY 4.0 — see
-[Data source & attribution](#data-source--attribution).
-
-## Contributing
-
-Issues and pull requests are welcome at
-[github.com/sohagmalik/ipflow](https://github.com/sohagmalik/ipflow).
-Please open an issue before submitting large changes.
-
+ 
+Copyright (c) 2026 Sohag Malik <dev@sohagmalik.com>
+ 
+The `ipflow` source code is licensed under the **Apache License, Version 2.0**. You may not use this software except in compliance with the License. You may obtain a copy at <https://www.apache.org/licenses/LICENSE-2.0>. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ 
+The bundled geolocation data is **IP Geolocation by [DB-IP](https://db-ip.com)**, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [Data, accuracy and attribution](#data-accuracy-and-attribution) for the attribution you must provide.
+ 
 ---
 
 <div align="center">
